@@ -2,24 +2,12 @@ import express from 'express'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import cors from 'cors'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import usersRouter from './routes/users.js'
 import simulacionesRouter from './routes/simulaciones.js'
 import llamadasRouter from './routes/llamadas.js'
 import chatsRouter from './routes/chats.js'
 import { iniciarRecordatorios } from './lib/recordatorios.js'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-
-// Asegurar carpeta de grabaciones de audio
-const recordingsDir = path.join(__dirname, '../uploads/recordings')
-if (!fs.existsSync(recordingsDir)) {
-  fs.mkdirSync(recordingsDir, { recursive: true })
-}
 
 const app = express()
 const httpServer = createServer(app)
@@ -34,12 +22,6 @@ app.use(cors({ origin: process.env.CLIENT_URL || '*' }))
 app.use(express.json({ limit: '50mb' }))
 app.use(express.urlencoded({ extended: true, limit: '50mb' }))
 
-// Servir archivos estáticos de grabaciones de audio (HUL09) **con CORS**
-app.use(
-  '/uploads',
-  cors({ origin: process.env.CLIENT_URL || '*' }),
-  express.static(path.join(__dirname, '../uploads'))
-)
 app.use('/api/users', usersRouter)
 app.use('/api/simulaciones', simulacionesRouter)
 app.use('/api/llamadas', llamadasRouter)
@@ -88,6 +70,11 @@ io.on('connection', (socket) => {
   socket.on('join_chat', (chatId) => {
     if (!chatId) return
     socket.join(`chat_${chatId}`)
+  })
+
+  // Indicador de escritura hacia el otro lado del chat (HUC09)
+  socket.on('chat:escribiendo', ({ id_chat, rol } = {}) => {
+    if (id_chat) socket.to(`chat_${id_chat}`).emit('chat:escribiendo', { id_chat, rol })
   })
 
   socket.on('mensaje', (data) => {

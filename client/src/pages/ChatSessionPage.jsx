@@ -3,9 +3,11 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { io } from 'socket.io-client'
 import { useAuth } from '../context/AuthContext'
 import ConfirmModal from '../components/ConfirmModal'
+import MisChatsTabs from '../components/MisChatsTabs'
 import {
   Landmark, Send, Clock, AlertTriangle, CheckCircle2,
-  LogOut, Info, MessageCircle, ShieldAlert, Timer, ArrowLeft
+  LogOut, Info, MessageCircle, ShieldAlert, Timer, ArrowLeft,
+  Paperclip, X, FileText
 } from 'lucide-react'
 import '../styles/chat-usuario.css'
 
@@ -36,6 +38,32 @@ const DEFAULT_QUICK_REPLIES = [
   'Gracias por comunicarte con SimuBank. ¡Que tengas excelente día!',
 ]
 
+// HUC08: adjuntos permitidos (el servidor valida lo mismo)
+const TIPOS_ADJUNTO = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']
+const MAX_ADJUNTO = 5 * 1024 * 1024
+
+const leerBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader()
+  reader.onload = () => resolve(reader.result)
+  reader.onerror = reject
+  reader.readAsDataURL(file)
+})
+
+// HUC07: la página se vuelve a montar al cambiar de chat (key={id});
+// los contadores de mensajes nuevos viven aquí para no perderse.
+export default function ChatSessionPage() {
+  const { id } = useParams()
+  const { profile } = useAuth()
+  const [nuevos, setNuevos] = useState({})
+  return (
+    <ChatSession
+      key={id}
+      id={id}
+      tabs={<MisChatsTabs profileId={profile?.id} idActual={id} nuevos={nuevos} setNuevos={setNuevos} />}
+    />
+  )
+}
+
 const CHECKLIST_ITEMS = [
   'Saludar y verificar identidad del cliente',
   'Atender y resolver la consulta principal',
@@ -43,8 +71,7 @@ const CHECKLIST_ITEMS = [
   'Cerrar conversación con cordialidad',
 ]
 
-export default function ChatSessionPage() {
-  const { id } = useParams()
+function ChatSession({ id, tabs }) {
   const navigate = useNavigate()
   const { profile } = useAuth()
 
@@ -66,6 +93,11 @@ export default function ChatSessionPage() {
   const [checklist, setChecklist] = useState({})
   const [confirmEnd, setConfirmEnd] = useState(false)
   const [finalizando, setFinalizando] = useState(false)
+  const [adjunto, setAdjunto] = useState(null) // File seleccionado (HUC08)
+  const [otroEscribiendo, setOtroEscribiendo] = useState(false) // HUC09
+  const escribiendoTimerRef = useRef(null)
+  const ultimoAvisoRef = useRef(0)
+  const fileInputRef = useRef(null)
 
   const threadRef = useRef(null)
   const socketRef = useRef(null)
@@ -112,7 +144,15 @@ export default function ChatSessionPage() {
       if (profile?.id) socket.emit('join', profile.id)
     })
 
+    // HUC09: la otra persona está escribiendo; se oculta tras 3 s sin avisos
+    socket.on('chat:escribiendo', () => {
+      setOtroEscribiendo(true)
+      clearTimeout(escribiendoTimerRef.current)
+      escribiendoTimerRef.current = setTimeout(() => setOtroEscribiendo(false), 3000)
+    })
+
     socket.on('chat:mensaje', ({ mensaje, mensajes_actualizados, metricas: nuevasMetricas }) => {
+      if (mensaje?.emisor_rol !== miRolChat) setOtroEscribiendo(false)
       setMensajes((prev) => {
         const updatedMap = new Map((mensajes_actualizados || []).map((m) => [m.id_mensaje, m]))
         const merged = prev.map((m) => (updatedMap.has(m.id_mensaje) ? { ...m, ...updatedMap.get(m.id_mensaje) } : m))
@@ -152,8 +192,9 @@ export default function ChatSessionPage() {
 
     return () => {
       socket.disconnect()
+      clearTimeout(escribiendoTimerRef.current)
     }
-  }, [id, profile?.id])
+  }, [id, profile?.id, miRolChat])
 
   // Cronómetro en vivo de duración del chat y de espera de respuesta (HUC05 / HUC06)
   const primerPendiente = metricas?.primer_pendiente || null
@@ -221,11 +262,13 @@ export default function ChatSessionPage() {
 
   const handleEnviarMensaje = async (e) => {
     e?.preventDefault()
-    if (!inputMsg.trim() || sending || chat?.estado !== 'en_curso') return
+    if ((!inputMsg.trim() && !adjunto) || sending || chat?.estado !== 'en_curso') return
 
     setSending(true)
     const texto = inputMsg.trim()
+    const archivo = adjunto
     setInputMsg('')
+    setAdjunto(null)
     try {
       const res = await fetch(`/api/chats/${id}/mensajes`, {
         method: 'POST',
@@ -234,6 +277,9 @@ export default function ChatSessionPage() {
           profile_id: profile?.id,
           emisor_rol: miRolChat,
           contenido: texto,
+          adjunto: archivo
+            ? { nombre: archivo.name, tipo: archivo.type, base64: await leerBase64(archivo) }
+            : undefined,
         }),
       })
       const data = await res.json()
@@ -251,10 +297,32 @@ export default function ChatSessionPage() {
       if (data.metricas) setMetricas(data.metricas)
     } catch (err) {
       setInputMsg(texto)
+      setAdjunto(archivo)
       setError(err.message)
     } finally {
       setSending(false)
     }
+  }
+
+  // HUC09: avisar al otro lado que estoy escribiendo (como mucho cada 1.5 s)
+  const handleEscribir = (valor) => {
+    setInputMsg(valor)
+    const ahora = Date.now()
+    if (valor && ahora - ultimoAvisoRef.current > 1500) {
+      ultimoAvisoRef.current = ahora
+      socketRef.current?.emit('chat:escribiendo', { id_chat: id, rol: miRolChat })
+    }
+  }
+
+  // HUC08: validar el archivo elegido
+  const handleElegirArchivo = (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!TIPOS_ADJUNTO.includes(file.type)) return setError('Solo se permiten imágenes (PNG, JPG, GIF, WEBP) o PDF.')
+    if (file.size > MAX_ADJUNTO) return setError('El archivo supera el límite de 5 MB.')
+    setError('')
+    setAdjunto(file)
   }
 
   const handleFinalizarChat = async () => {
@@ -430,6 +498,7 @@ export default function ChatSessionPage() {
 
         {/* Centro: hilo de conversación */}
         <section className="chat-stage">
+          {tabs}
           {/* Banner de alerta preventiva o tiempo excedido (HUC05 / HUC06) */}
           {alertaTiempo && (
             <div
@@ -488,7 +557,18 @@ export default function ChatSessionPage() {
                 >
                   {esCliente && <div className="chat-avatar chat-avatar--client">{inicialesCliente}</div>}
                   <div className="chat-bubble__content">
-                    <p>{m.contenido}</p>
+                    {m.adjunto_url && (
+                      m.adjunto_tipo?.startsWith('image/') ? (
+                        <a href={m.adjunto_url} target="_blank" rel="noreferrer">
+                          <img src={m.adjunto_url} alt={m.adjunto_nombre} style={{ maxWidth: '220px', maxHeight: '220px', borderRadius: '8px', display: 'block', marginBottom: m.contenido ? '0.4rem' : 0 }} />
+                        </a>
+                      ) : (
+                        <a href={m.adjunto_url} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', textDecoration: 'underline', marginBottom: m.contenido ? '0.4rem' : 0 }}>
+                          <FileText size={15} /> {m.adjunto_nombre}
+                        </a>
+                      )
+                    )}
+                    {m.contenido && <p>{m.contenido}</p>}
                     <span className="chat-bubble__time" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <span>{esCliente ? 'Cliente' : 'Agente'} · {formatHora(m.fecha_envio)}</span>
                       {!esCliente && m.tiempo_respuesta !== null && m.tiempo_respuesta !== undefined && (
@@ -517,12 +597,46 @@ export default function ChatSessionPage() {
             })}
           </div>
 
+          {(otroEscribiendo || adjunto) && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.35rem 1.25rem', fontSize: '0.78rem', color: '#64748B' }}>
+              {otroEscribiendo && (
+                <span style={{ fontStyle: 'italic' }}>
+                  {esAdmin ? 'El agente' : 'El cliente'} está escribiendo...
+                </span>
+              )}
+              {adjunto && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', backgroundColor: '#EFF6FF', color: '#1E3A8A', padding: '0.2rem 0.6rem', borderRadius: '999px', fontWeight: 600 }}>
+                  <Paperclip size={12} /> {adjunto.name}
+                  <button type="button" onClick={() => setAdjunto(null)} title="Quitar archivo" style={{ display: 'flex', color: '#1E3A8A' }}>
+                    <X size={13} />
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+
           <form className="chat-input-bar" onSubmit={handleEnviarMensaje}>
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept={TIPOS_ADJUNTO.join(',')}
+              onChange={handleElegirArchivo}
+              hidden
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={estaCerrado || sending}
+              title="Adjuntar imagen o PDF (máx. 5 MB)"
+              style={{ display: 'flex', alignItems: 'center', padding: '0 0.5rem', color: '#64748B', opacity: estaCerrado ? 0.5 : 1 }}
+            >
+              <Paperclip size={18} />
+            </button>
             <input
               type="text"
               className="chat-input"
               value={inputMsg}
-              onChange={(e) => setInputMsg(e.target.value)}
+              onChange={(e) => handleEscribir(e.target.value)}
               disabled={estaCerrado || sending}
               placeholder={
                 estaCerrado
@@ -535,9 +649,9 @@ export default function ChatSessionPage() {
             <button
               type="submit"
               className="chat-send-btn"
-              disabled={estaCerrado || sending || !inputMsg.trim()}
+              disabled={estaCerrado || sending || (!inputMsg.trim() && !adjunto)}
               title="Enviar mensaje"
-              style={{ opacity: estaCerrado || !inputMsg.trim() ? 0.5 : 1 }}
+              style={{ opacity: estaCerrado || (!inputMsg.trim() && !adjunto) ? 0.5 : 1 }}
             >
               <Send size={17} />
             </button>

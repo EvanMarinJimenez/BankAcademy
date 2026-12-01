@@ -1,5 +1,16 @@
 import { Router } from 'express'
 import { supabaseAdmin } from '../lib/supabase.js'
+import { subirArchivo, borrarArchivo, base64ABuffer } from '../lib/storage.js'
+
+// Adjuntos permitidos (HUC08): tipo MIME → extensión
+const TIPOS_ADJUNTO = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'application/pdf': 'pdf',
+}
+const MAX_ADJUNTO = 5 * 1024 * 1024
 
 const router = Router()
 
@@ -294,6 +305,43 @@ router.get('/', async (req, res) => {
   }
 })
 
+// ─── GET /api/chats/mis-chats/:profileId ─────────────────────────────────────
+// HUC07: chats en curso de un usuario (agente o cliente) para atender varios a la vez
+router.get('/mis-chats/:profileId', async (req, res) => {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('participante_chat')
+      .select(`
+        chat:id_chat(
+          id_chat, estado,
+          simulacion:id_simulacion(nombre),
+          participante_chat(profile_id, profiles:profile_id(first_name, last_name))
+        )
+      `)
+      .eq('profile_id', req.params.profileId)
+
+    if (error) return res.status(400).json({ error: formatSchemaError(error) })
+
+    const chats = (data || [])
+      .map((pc) => pc.chat)
+      .filter((c) => c?.estado === 'en_curso')
+      .map((c) => {
+        const otro = c.participante_chat?.find((p) => p.profile_id !== req.params.profileId)?.profiles
+        return {
+          id_chat: c.id_chat,
+          escenario: c.simulacion?.nombre || `Chat #${c.id_chat}`,
+          con: otro ? `${otro.first_name || ''} ${otro.last_name || ''}`.trim() : '',
+        }
+      })
+      .sort((a, b) => a.id_chat - b.id_chat)
+
+    return res.json({ chats })
+  } catch (err) {
+    console.error('GET /api/chats/mis-chats:', err)
+    return res.status(500).json({ error: 'Error del servidor' })
+  }
+})
+
 // ─── GET /api/chats/:id ──────────────────────────────────────────────────────
 // Obtener detalle de un chat, sus mensajes y métricas de respuesta (HUC05, HUC06)
 router.get('/:id', async (req, res) => {
@@ -494,10 +542,23 @@ router.post('/iniciar', async (req, res) => {
 router.post('/:id/mensajes', async (req, res) => {
   try {
     const { id } = req.params
-    const { profile_id, emisor_rol, contenido } = req.body
+    const { profile_id, emisor_rol, contenido, adjunto } = req.body
+    const texto = String(contenido || '').trim()
 
-    if (!contenido || !String(contenido).trim()) {
+    if (!texto && !adjunto) {
       return res.status(400).json({ error: 'El mensaje no puede estar vacío.' })
+    }
+
+    // HUC08: validar adjunto (imágenes o PDF, máximo 5 MB)
+    let bufferAdjunto = null
+    if (adjunto) {
+      if (!TIPOS_ADJUNTO[adjunto.tipo] || !adjunto.base64) {
+        return res.status(400).json({ error: 'Solo se permiten imágenes (PNG, JPG, GIF, WEBP) o PDF.' })
+      }
+      bufferAdjunto = base64ABuffer(adjunto.base64)
+      if (bufferAdjunto.length > MAX_ADJUNTO) {
+        return res.status(400).json({ error: 'El archivo supera el límite de 5 MB.' })
+      }
     }
 
     if (!['cliente', 'agente'].includes(emisor_rol)) {
@@ -516,6 +577,16 @@ router.post('/:id/mensajes', async (req, res) => {
 
     if (chat.estado !== 'en_curso') {
       return res.status(409).json({ error: `El chat ya está ${chat.estado} y no admite más mensajes.` })
+    }
+
+    // Subir el adjunto antes de tocar la base; si algo falla después, se borra
+    let adjuntoUrl = null
+    if (bufferAdjunto) {
+      adjuntoUrl = await subirArchivo('adjuntos', `chat_${Number(id)}`, TIPOS_ADJUNTO[adjunto.tipo], bufferAdjunto, adjunto.tipo)
+    }
+    const fallar = async (status, mensaje) => {
+      if (adjuntoUrl) await borrarArchivo('adjuntos', adjuntoUrl)
+      return res.status(status).json({ error: mensaje })
     }
 
     const globalConfig = await getChatConfig()
@@ -537,7 +608,7 @@ router.post('/:id/mensajes', async (req, res) => {
         .is('fecha_respuesta', null)
         .order('fecha_envio', { ascending: true })
 
-      if (errPend) return res.status(400).json({ error: formatSchemaError(errPend) })
+      if (errPend) return fallar(400, formatSchemaError(errPend))
 
       if (pendientes && pendientes.length > 0) {
         const primerMs = parseUtcMs(pendientes[0].fecha_envio)
@@ -560,7 +631,7 @@ router.post('/:id/mensajes', async (req, res) => {
           .in('id_mensaje', idsPendientes)
           .select()
 
-        if (errUpd) return res.status(400).json({ error: errUpd.message })
+        if (errUpd) return fallar(400, errUpd.message)
         mensajesActualizados = updatedClientMsgs || []
       }
     }
@@ -571,7 +642,10 @@ router.post('/:id/mensajes', async (req, res) => {
         id_chat: Number(id),
         profile_id: profile_id || null,
         emisor_rol,
-        contenido: String(contenido).trim(),
+        contenido: texto,
+        adjunto_url: adjuntoUrl,
+        adjunto_nombre: adjuntoUrl ? String(adjunto.nombre || 'archivo').slice(0, 200) : null,
+        adjunto_tipo: adjuntoUrl ? adjunto.tipo : null,
         fecha_envio: ahoraIso,
         fecha_respuesta: emisor_rol === 'agente' ? ahoraIso : null,
         tiempo_respuesta: tiempoRespuestaCalculado,
@@ -583,7 +657,7 @@ router.post('/:id/mensajes', async (req, res) => {
       `)
       .single()
 
-    if (errIns) return res.status(400).json({ error: formatSchemaError(errIns) })
+    if (errIns) return fallar(400, formatSchemaError(errIns))
 
     // Recalcular métricas del chat
     const { data: todosMensajes } = await supabaseAdmin

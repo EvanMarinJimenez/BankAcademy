@@ -16,7 +16,6 @@ export default defineConfig({
     // El cliente usa rutas relativas y Vite las reenvía al servidor Express
     proxy: {
       '/api': API,
-      '/uploads': API,
       '/socket.io': { target: API, ws: true },
     },
   },

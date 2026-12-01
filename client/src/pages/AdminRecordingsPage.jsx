@@ -5,7 +5,6 @@ import {
   FileText, Download, RefreshCw, X, Trash2,
   Sparkles,
 } from 'lucide-react'
-import { urlGrabacion } from '../utils/grabaciones'
 import '../styles/admin-recordings.css'
 
 export default function AdminRecordingsPage() {
@@ -289,7 +288,7 @@ export default function AdminRecordingsPage() {
                     <audio
                       controls
                       onError={() => setNoDisponibles((prev) => new Set(prev).add(grab.id_grabacion))}
-                      src={urlGrabacion(grab.url_archivo)}
+                      src={grab.url_archivo}
                       style={{ width: '100%', height: '36px', outline: 'none' }}
                       preload="none"
                     >
@@ -317,7 +316,7 @@ export default function AdminRecordingsPage() {
     Ver transcripción
   </button>
   <a
-    href={urlGrabacion(grab.url_archivo)}
+    href={grab.url_archivo}
     download
     style={{
       padding: '0.5rem 0.9rem', borderRadius: '8px',

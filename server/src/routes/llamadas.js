@@ -1,14 +1,8 @@
 import { Router } from 'express'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { supabaseAdmin } from '../lib/supabase.js'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
+import { subirArchivo, borrarArchivo, base64ABuffer } from '../lib/storage.js'
 
 const router = Router()
-const recordingsDir = path.join(__dirname, '../../uploads/recordings')
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Schema real de la BD:
@@ -457,19 +451,16 @@ router.post('/:id/grabacion', async (req, res) => {
     }
 
     const extension = formato === 'mp4' ? 'mp4' : 'webm'
-    const fileName = `grabacion_llamada_${Number(id)}_${Date.now()}.${extension}`
-    const filePath = path.join(recordingsDir, fileName)
-    const buffer = Buffer.from(audio_base64.slice(audio_base64.indexOf(',') + 1), 'base64')
-
-    await fs.promises.mkdir(recordingsDir, { recursive: true })
-    await fs.promises.writeFile(filePath, buffer)
+    const url_archivo = await subirArchivo(
+      'grabaciones', `llamada_${Number(id)}`, extension,
+      base64ABuffer(audio_base64), `audio/${extension}`
+    )
 
     const { data, error } = await supabaseAdmin
       .from('grabacion')
       .insert({
         id_llamada: Number(id),
-        // Ruta relativa: el navegador la pide al mismo origen y Vite la reenvía al servidor
-        url_archivo: `/uploads/recordings/${fileName}`,
+        url_archivo,
         duracion: duracion ? Number(duracion) : null,
       })
       .select()
@@ -477,7 +468,7 @@ router.post('/:id/grabacion', async (req, res) => {
 
     if (error) {
       // Si la base rechaza el registro, no dejar el archivo huérfano
-      await fs.promises.rm(filePath, { force: true })
+      await borrarArchivo('grabaciones', url_archivo)
       const status = error.code === '23505' ? 409 : 400
       return res.status(status).json({ error: error.message })
     }
@@ -572,9 +563,7 @@ router.delete('/grabaciones/:id_grabacion', async (req, res) => {
     if (error) return res.status(400).json({ error: error.message })
     if (!data) return res.status(404).json({ error: 'Grabación no encontrada' })
 
-    // basename evita borrar algo fuera de la carpeta de grabaciones
-    const fileName = path.basename(new URL(data.url_archivo, 'http://localhost').pathname)
-    await fs.promises.rm(path.join(recordingsDir, fileName), { force: true })
+    await borrarArchivo('grabaciones', data.url_archivo)
 
     return res.json({ message: 'Grabación eliminada', grabacion: data })
   } catch (err) {

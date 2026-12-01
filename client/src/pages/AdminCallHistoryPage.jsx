@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Search, RefreshCw, Phone, PhoneOff, PhoneMissed, Clock, Mic, FileText } from 'lucide-react'
 import AdminLayout from '../components/AdminLayout'
-import { urlGrabacion } from '../utils/grabaciones'
 
 const ESTADOS = {
   finalizada: { label: 'Finalizada', bg: '#DCFCE7', color: '#166534' },
@@ -161,7 +160,7 @@ export default function AdminCallHistoryPage() {
                       </td>
                       <td style={{ ...celda, minWidth: '240px' }}>
                         {l.grabacion ? (
-                          <audio controls preload="none" src={urlGrabacion(l.grabacion.url_archivo)} style={{ width: '100%', height: '34px' }} />
+                          <audio controls preload="none" src={l.grabacion.url_archivo} style={{ width: '100%', height: '34px' }} />
                         ) : (
                           <span style={{ color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
                             <Mic size={13} /> Sin grabación
