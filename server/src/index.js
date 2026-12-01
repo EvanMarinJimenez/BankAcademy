@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import usersRouter from './routes/users.js'
 import simulacionesRouter from './routes/simulaciones.js'
 import llamadasRouter from './routes/llamadas.js'
+import chatsRouter from './routes/chats.js'
 import { iniciarRecordatorios } from './lib/recordatorios.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -42,6 +43,7 @@ app.use(
 app.use('/api/users', usersRouter)
 app.use('/api/simulaciones', simulacionesRouter)
 app.use('/api/llamadas', llamadasRouter)
+app.use('/api/chats', chatsRouter)
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() })
@@ -80,6 +82,12 @@ io.on('connection', (socket) => {
     if (data?.id_llamada) {
       socket.to(`call_${data.id_llamada}`).emit('llamada:transcripcion', data)
     }
+  })
+
+  // Room de la sesión de chat (HUC05, HUC06)
+  socket.on('join_chat', (chatId) => {
+    if (!chatId) return
+    socket.join(`chat_${chatId}`)
   })
 
   socket.on('mensaje', (data) => {

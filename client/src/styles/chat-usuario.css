@@ -19,9 +19,9 @@
   --shadow-sm: 0 1px 2px rgba(30, 41, 59, 0.06);
 }
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
+.chat-session-page * { box-sizing: border-box; margin: 0; padding: 0; }
 
-body {
+.chat-session-page {
   font-family: var(--font-primaria);
   font-weight: 400;
   color: var(--color-texto);
@@ -31,10 +31,10 @@ body {
   overflow: hidden;
 }
 
-a { text-decoration: none; color: inherit; }
-button { font-family: inherit; cursor: pointer; border: none; background: none; }
-ul { list-style: none; }
-input, textarea { font-family: inherit; }
+.chat-session-page a { text-decoration: none; color: inherit; }
+.chat-session-page button { font-family: inherit; cursor: pointer; border: none; background: none; }
+.chat-session-page ul { list-style: none; }
+.chat-session-page input, .chat-session-page textarea { font-family: inherit; }
 
 
 .session-bar {
@@ -548,7 +548,7 @@ input, textarea { font-family: inherit; }
 }
 
 @media (max-width: 880px) {
-  body { overflow: auto; height: auto; }
+  .chat-session-page { overflow: auto; height: auto; }
 
   .session-main {
     height: auto;

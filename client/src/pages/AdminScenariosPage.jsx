@@ -415,6 +415,11 @@ export default function AdminScenariosPage() {
                             <Clock size={12} />
                             {sim.parametros?.duracion_minutos || 10} min
                           </span>
+                          {(sim.tipo === 'chat' || sim.tipo === 'mixto') && sim.parametros?.tiempo_max_respuesta && (
+                            <span style={{ fontSize: '0.72rem', color: '#6D28D9', fontWeight: 600 }}>
+                              Espera máx: {sim.parametros.tiempo_max_respuesta}s
+                            </span>
+                          )}
                         </div>
                       </td>
 

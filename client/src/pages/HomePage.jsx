@@ -16,6 +16,7 @@ export default function HomePage() {
   const [asignaciones, setAsignaciones] = useState([])
   const [loadingQueue, setLoadingQueue] = useState(true)
   const [llamadaEntrante, setLlamadaEntrante] = useState(null) // { id_llamada, simulacion }
+  const [chatEntrante, setChatEntrante] = useState(null) // { id_chat, simulacion, tiempo_max_respuesta }
   const socketRef = useRef(null)
 
   // ─── Conexión Socket.io ───────────────────────────────────────────────────
@@ -38,6 +39,17 @@ export default function HomePage() {
     // Si la llamada fue cancelada o finalizada desde el server
     socket.on('llamada:estado', ({ estado }) => {
       if (estado !== 'en_curso') setLlamadaEntrante(null)
+    })
+
+    // Escuchar chat entrante (HUC05, HUC06)
+    socket.on('chat:entrante', (data) => {
+      setChatEntrante(data)
+    })
+
+    socket.on('chat:estado', ({ id_chat, estado }) => {
+      if (estado !== 'en_curso') {
+        setChatEntrante((prev) => (prev?.id_chat === id_chat ? null : prev))
+      }
     })
 
     return () => {
@@ -107,6 +119,33 @@ export default function HomePage() {
     }
   }
 
+  // Atender chat asignado directamente desde el panel (HUC05, HUC06)
+  const handleAtenderChat = async (sim) => {
+    if (!profile?.id || !sim?.id_simulacion) return
+    try {
+      const res = await fetch('/api/chats/iniciar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profile_id: profile.id,
+          id_simulacion: sim.id_simulacion,
+          iniciada_por: profile.id,
+        }),
+      })
+      const data = await res.json()
+      if (res.ok && data.chat?.id_chat) {
+        navigate(`/chat/${data.chat.id_chat}`)
+      } else if (res.status === 409 && data.id_chat_activo) {
+        navigate(`/chat/${data.id_chat_activo}`)
+      } else {
+        alert(data.error || 'No se pudo iniciar la sesión de chat')
+      }
+    } catch (err) {
+      console.error('Error al atender chat:', err)
+      alert('Error de conexión con el servidor')
+    }
+  }
+
   const firstName = profile?.first_name || 'Participante'
   const asignacionesVisibles = asignaciones.filter(
     (a) => a.simulacion && a.simulacion.estado !== 'inactiva'
@@ -133,6 +172,61 @@ export default function HomePage() {
             setLlamadaEntrante(null)
           }}
         />
+      )}
+
+      {/* Aviso de chat entrante */}
+      {chatEntrante && (
+        <div
+          role="dialog"
+          aria-label="Chat asignado entrante"
+          style={{
+            position: 'fixed', bottom: '1.5rem', right: '1.5rem', zIndex: 9999,
+            backgroundColor: '#FFFFFF', borderRadius: '14px', border: '1px solid #DDD6FE',
+            boxShadow: '0 20px 40px rgba(15, 23, 42, 0.2)', padding: '1.25rem',
+            maxWidth: '340px', width: '100%',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
+            <div style={{ width: '36px', height: '36px', borderRadius: '10px', backgroundColor: '#EDE9FE', color: '#6D28D9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <MessageCircle size={18} />
+            </div>
+            <div>
+              <p style={{ margin: 0, fontWeight: 700, fontSize: '0.92rem', color: '#1E293B' }}>
+                Nuevo chat entrante
+              </p>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748B' }}>
+                {chatEntrante.simulacion?.nombre || 'Simulación de chat'}
+              </p>
+            </div>
+          </div>
+          <p style={{ margin: '0 0 0.85rem', fontSize: '0.78rem', color: '#475569' }}>
+            Tiempo máximo de espera: <strong>{chatEntrante.tiempo_max_respuesta || 300} s</strong>
+          </p>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              type="button"
+              onClick={() => {
+                const idChat = chatEntrante.id_chat
+                setChatEntrante(null)
+                navigate(`/chat/${idChat}`)
+              }}
+              className="btn-primary"
+              style={{ flex: 1, justifyContent: 'center', padding: '0.55rem 0.9rem' }}
+            >
+              Atender chat
+            </button>
+            <button
+              type="button"
+              onClick={() => setChatEntrante(null)}
+              style={{
+                padding: '0.55rem 0.85rem', borderRadius: '8px', border: '1px solid #CBD5E1',
+                backgroundColor: '#FFFFFF', color: '#64748B', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer',
+              }}
+            >
+              Después
+            </button>
+          </div>
+        </div>
       )}
 
       <main className="main" style={{ flex: 1, padding: '2rem 1.5rem', maxWidth: '1200px', margin: '0 auto', width: '100%' }}>
@@ -318,7 +412,7 @@ export default function HomePage() {
                           if (isLlamada) {
                             handleAtenderLlamada(sim)
                           } else {
-                            alert('La simulación de chat estará disponible en el Sprint 4.')
+                            handleAtenderChat(sim)
                           }
                         }}
                       >

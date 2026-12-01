@@ -141,9 +141,16 @@ router.post('/', async (req, res) => {
       creado_por: creado_por || null,
     }
 
-    // HUL04: Parámetros de simulación
+    // HUL04 / HUC04: Parámetros de simulación
     if (parametros !== undefined) {
-      insertData.parametros = typeof parametros === 'object' ? parametros : JSON.parse(parametros)
+      const parsedParams = typeof parametros === 'object' ? parametros : JSON.parse(parametros)
+      if (parsedParams?.tiempo_max_respuesta !== undefined && parsedParams.tiempo_max_respuesta !== '') {
+        const tMax = Number(parsedParams.tiempo_max_respuesta)
+        if (!Number.isFinite(tMax) || tMax < 10 || tMax > 3600) {
+          return res.status(400).json({ error: 'El tiempo máximo de respuesta debe estar entre 10 y 3600 segundos.' })
+        }
+      }
+      insertData.parametros = parsedParams
     }
 
     const { data, error } = await supabaseAdmin
@@ -176,7 +183,14 @@ router.put('/:id', async (req, res) => {
     if (fecha_fin !== undefined)    payload.fecha_fin    = fecha_fin || null
     if (estado !== undefined)       payload.estado       = estado
     if (parametros !== undefined) {
-      payload.parametros = typeof parametros === 'object' ? parametros : JSON.parse(parametros)
+      const parsedParams = typeof parametros === 'object' ? parametros : JSON.parse(parametros)
+      if (parsedParams?.tiempo_max_respuesta !== undefined && parsedParams.tiempo_max_respuesta !== '') {
+        const tMax = Number(parsedParams.tiempo_max_respuesta)
+        if (!Number.isFinite(tMax) || tMax < 10 || tMax > 3600) {
+          return res.status(400).json({ error: 'El tiempo máximo de respuesta debe estar entre 10 y 3600 segundos.' })
+        }
+      }
+      payload.parametros = parsedParams
     }
 
     if (Object.keys(payload).length === 0) {

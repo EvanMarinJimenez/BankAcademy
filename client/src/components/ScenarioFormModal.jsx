@@ -52,6 +52,11 @@ const ANTICIPACIONES = [
   { value: 72, label: '3 días antes' },
 ]
 
+const ACCIONES_TIEMPO_EXCEDIDO = [
+  { value: 'alerta', label: 'Alertar y marcar fuera de tiempo' },
+  { value: 'cerrar_chat', label: 'Cerrar chat automáticamente' },
+]
+
 function getInitialFormState(scenario, mode, defaultTipo = 'llamada') {
   const params = scenario?.parametros || {}
 
@@ -70,9 +75,16 @@ function getInitialFormState(scenario, mode, defaultTipo = 'llamada') {
       intentosMax: params.intentos_max ?? 2,
       umbralAprobacion: params.umbral_aprobacion ?? 70,
       tonoCliente: params.tono_cliente || 'normal',
-      // Campos específicos de chat (HUC01 / HUC02)
+      // Campos específicos de chat (HUC01 / HUC02 / HUC04 / HUC06)
       categoria: params.categoria || 'Consultas',
       mensajeInicial: params.mensaje_inicial || '',
+      clienteNombre: params.cliente_nombre || '',
+      tiempoMaxRespuesta: params.tiempo_max_respuesta ?? 300,
+      alertaPreventivaPct: params.alerta_preventiva_porcentaje ?? 75,
+      accionTiempoExcedido: params.accion_tiempo_excedido || 'alerta',
+      respuestasRapidas: Array.isArray(params.respuestas_rapidas)
+        ? params.respuestas_rapidas.join('\n')
+        : (params.respuestas_rapidas || ''),
       // Recordatorio
       recordatorioActivo: params.recordatorio?.activo ?? false,
       recordatorioHoras: params.recordatorio?.horas_antes ?? 24,
@@ -93,9 +105,14 @@ function getInitialFormState(scenario, mode, defaultTipo = 'llamada') {
     intentosMax: 2,
     umbralAprobacion: 70,
     tonoCliente: 'normal',
-    // Campos específicos de chat (HUC01 / HUC02)
+    // Campos específicos de chat (HUC01 / HUC02 / HUC04 / HUC06)
     categoria: 'Consultas',
     mensajeInicial: '',
+    clienteNombre: '',
+    tiempoMaxRespuesta: 300,
+    alertaPreventivaPct: 75,
+    accionTiempoExcedido: 'alerta',
+    respuestasRapidas: '',
     // Recordatorio (opcional, desactivado por defecto)
     recordatorioActivo: false,
     recordatorioHoras: 24,
@@ -127,9 +144,14 @@ export default function ScenarioFormModal({
   const [umbralAprobacion, setUmbralAprobacion] = useState(initialState.umbralAprobacion)
   const [tonoCliente, setTonoCliente] = useState(initialState.tonoCliente)
 
-  // Campos de chat
+  // Campos de chat (HUC01 / HUC02 / HUC04 / HUC06)
   const [categoria, setCategoria] = useState(initialState.categoria)
   const [mensajeInicial, setMensajeInicial] = useState(initialState.mensajeInicial)
+  const [clienteNombre, setClienteNombre] = useState(initialState.clienteNombre)
+  const [tiempoMaxRespuesta, setTiempoMaxRespuesta] = useState(initialState.tiempoMaxRespuesta)
+  const [alertaPreventivaPct, setAlertaPreventivaPct] = useState(initialState.alertaPreventivaPct)
+  const [accionTiempoExcedido, setAccionTiempoExcedido] = useState(initialState.accionTiempoExcedido)
+  const [respuestasRapidas, setRespuestasRapidas] = useState(initialState.respuestasRapidas)
 
   // Recordatorio
   const [recordatorioActivo, setRecordatorioActivo] = useState(initialState.recordatorioActivo)
@@ -157,16 +179,24 @@ export default function ScenarioFormModal({
       try {
         const peticiones = [fetch(`${API_USERS}?role=participant`)]
         if (idEscenario) peticiones.push(fetch(`${API_SIMULACIONES}/${idEscenario}`))
+        else peticiones.push(fetch('/api/chats/config'))
 
-        const [resUsuarios, resEscenario] = await Promise.all(peticiones)
+        const [resUsuarios, resSegundo] = await Promise.all(peticiones)
         const dataUsuarios = await resUsuarios.json()
         if (!resUsuarios.ok) throw new Error(dataUsuarios.error)
 
-        const dataEscenario = resEscenario ? await resEscenario.json() : null
-        if (resEscenario && !resEscenario.ok) throw new Error(dataEscenario.error)
+        const dataSegundo = resSegundo ? await resSegundo.json() : null
+        if (idEscenario && resSegundo && !resSegundo.ok) throw new Error(dataSegundo.error)
         if (!activo) return
 
-        const asignados = dataEscenario?.simulacion?.participante_simulacion || []
+        // Si estamos creando, precargar los valores globales de espera de chat (HUC06)
+        if (!idEscenario && resSegundo?.ok && dataSegundo?.config) {
+          setTiempoMaxRespuesta(dataSegundo.config.tiempo_max_respuesta_chat ?? 300)
+          setAlertaPreventivaPct(dataSegundo.config.alerta_preventiva_porcentaje_chat ?? 75)
+          setAccionTiempoExcedido(dataSegundo.config.accion_tiempo_espera_chat || 'alerta')
+        }
+
+        const asignados = idEscenario ? (dataSegundo?.simulacion?.participante_simulacion || []) : []
         setUsuarios(dataUsuarios.users || [])
         setSeleccionados(new Set(asignados.map((p) => p.profile_id)))
         setParticipantesCargados(true)
@@ -246,6 +276,16 @@ export default function ScenarioFormModal({
       return
     }
 
+    const incluyeChat = tipo === 'chat' || tipo === 'mixto'
+
+    if (incluyeChat) {
+      const tMax = Number(tiempoMaxRespuesta)
+      if (!Number.isFinite(tMax) || tMax < 10 || tMax > 3600) {
+        setError('El tiempo máximo de respuesta en chat debe estar entre 10 y 3600 segundos.')
+        return
+      }
+    }
+
     submittingRef.current = true
     setLoading(true)
     try {
@@ -256,7 +296,10 @@ export default function ScenarioFormModal({
 
       const method = targetId ? 'PUT' : 'POST'
 
-      const incluyeChat = tipo === 'chat' || tipo === 'mixto'
+      const listaRespuestasRapidas = respuestasRapidas
+        .split('\n')
+        .map((r) => r.trim())
+        .filter(Boolean)
 
       const payload = {
         nombre: nombre.trim(),
@@ -277,6 +320,11 @@ export default function ScenarioFormModal({
             ? {
                 categoria,
                 mensaje_inicial: mensajeInicial.trim(),
+                cliente_nombre: clienteNombre.trim(),
+                tiempo_max_respuesta: Number(tiempoMaxRespuesta),
+                alerta_preventiva_porcentaje: Number(alertaPreventivaPct),
+                accion_tiempo_excedido: accionTiempoExcedido,
+                respuestas_rapidas: listaRespuestasRapidas,
               }
             : {}),
           // Recordatorio automático (solo activo si el escenario está programado)
@@ -494,7 +542,7 @@ export default function ScenarioFormModal({
             </div>
           </div>
 
-          {/* CONFIGURACIÓN DE CHAT (HUC01 / HUC02) */}
+          {/* CONFIGURACIÓN DE CHAT (HUC01 / HUC02 / HUC04 / HUC06) */}
           {(tipo === 'chat' || tipo === 'mixto') && (
             <div style={{
               margin: '1.25rem 0',
@@ -506,28 +554,42 @@ export default function ScenarioFormModal({
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
                 <MessageCircle size={18} style={{ color: '#6D28D9' }} />
                 <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
-                  Detalles del Escenario de Chat
+                  Parámetros del Escenario de Chat (HUC04 / HUC06)
                 </h3>
               </div>
 
-              <div style={{ marginBottom: '0.85rem' }}>
-                <label style={labelStyle}>Categoría del chat *</label>
-                <div style={{ position: 'relative' }}>
-                  <Tag size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8', pointerEvents: 'none' }} />
-                  <select
-                    value={categoria}
-                    onChange={(e) => setCategoria(e.target.value)}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.85rem' }}>
+                <div>
+                  <label style={labelStyle}>Categoría del chat *</label>
+                  <div style={{ position: 'relative' }}>
+                    <Tag size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8', pointerEvents: 'none' }} />
+                    <select
+                      value={categoria}
+                      onChange={(e) => setCategoria(e.target.value)}
+                      disabled={loading}
+                      style={{ ...inputStyle, cursor: 'pointer' }}
+                    >
+                      {CATEGORIAS_CHAT.map((c) => (
+                        <option key={c.value} value={c.value}>{c.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={labelStyle}>Nombre del cliente simulado</label>
+                  <input
+                    type="text"
+                    value={clienteNombre}
+                    onChange={(e) => setClienteNombre(e.target.value)}
+                    placeholder="Ej. Kevin Rodríguez (opcional)"
                     disabled={loading}
-                    style={{ ...inputStyle, cursor: 'pointer' }}
-                  >
-                    {CATEGORIAS_CHAT.map((c) => (
-                      <option key={c.value} value={c.value}>{c.label}</option>
-                    ))}
-                  </select>
+                    style={{ ...inputStyle, paddingLeft: '0.75rem' }}
+                  />
                 </div>
               </div>
 
-              <div>
+              <div style={{ marginBottom: '0.85rem' }}>
                 <label style={labelStyle}>Mensaje inicial del cliente</label>
                 <textarea
                   value={mensajeInicial}
@@ -541,6 +603,79 @@ export default function ScenarioFormModal({
                     border: '1px solid #CBD5E1',
                     borderRadius: '8px',
                     fontSize: '0.875rem',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    resize: 'vertical',
+                    fontFamily: 'inherit',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.85rem', marginBottom: '0.85rem' }}>
+                <div>
+                  <label style={{ ...labelStyle, fontSize: '0.8rem' }}>Tiempo máx. espera (seg) *</label>
+                  <input
+                    type="number"
+                    min="10"
+                    max="3600"
+                    value={tiempoMaxRespuesta}
+                    onChange={(e) => setTiempoMaxRespuesta(e.target.value)}
+                    disabled={loading}
+                    style={{ ...inputStyle, paddingLeft: '0.75rem' }}
+                  />
+                  <span style={{ fontSize: '0.72rem', color: '#6D28D9' }}>
+                    {Number(tiempoMaxRespuesta) >= 60
+                      ? `≈ ${(Number(tiempoMaxRespuesta) / 60).toFixed(1)} min`
+                      : `${tiempoMaxRespuesta} seg`}
+                  </span>
+                </div>
+
+                <div>
+                  <label style={{ ...labelStyle, fontSize: '0.8rem' }}>Alerta preventiva (%)</label>
+                  <input
+                    type="number"
+                    min="50"
+                    max="95"
+                    value={alertaPreventivaPct}
+                    onChange={(e) => setAlertaPreventivaPct(e.target.value)}
+                    disabled={loading}
+                    style={{ ...inputStyle, paddingLeft: '0.75rem' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ ...labelStyle, fontSize: '0.8rem' }}>Al exceder tiempo</label>
+                  <select
+                    value={accionTiempoExcedido}
+                    onChange={(e) => setAccionTiempoExcedido(e.target.value)}
+                    disabled={loading}
+                    style={{ ...inputStyle, paddingLeft: '0.75rem', cursor: 'pointer', fontSize: '0.8rem' }}
+                  >
+                    {ACCIONES_TIEMPO_EXCEDIDO.map((a) => (
+                      <option key={a.value} value={a.value}>{a.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label style={labelStyle}>
+                  Respuestas rápidas sugeridas{' '}
+                  <span style={{ fontSize: '0.75rem', fontWeight: 500, color: '#64748B' }}>(una por línea, opcional)</span>
+                </label>
+                <textarea
+                  value={respuestasRapidas}
+                  onChange={(e) => setRespuestasRapidas(e.target.value)}
+                  placeholder={'Con mucho gusto te ayudo con tu consulta.\n¿Me confirmas tu número de identificación para verificar tu cuenta?'}
+                  disabled={loading}
+                  rows={2}
+                  style={{
+                    width: '100%',
+                    padding: '0.625rem 0.75rem',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '8px',
+                    fontSize: '0.82rem',
                     outline: 'none',
                     boxSizing: 'border-box',
                     resize: 'vertical',

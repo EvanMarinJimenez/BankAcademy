@@ -15,7 +15,9 @@ import AdminScenariosPage from './pages/AdminScenariosPage'
 import AdminCallsPage from './pages/AdminCallsPage'
 import AdminRecordingsPage from './pages/AdminRecordingsPage'
 import AdminCallHistoryPage from './pages/AdminCallHistoryPage'
+import AdminChatsPage from './pages/AdminChatsPage'
 import CallSessionPage from './pages/CallSessionPage'
+import ChatSessionPage from './pages/ChatSessionPage'
 import ProfilePage from './pages/ProfilePage'
 
 // Si está logueado y va al login, redirigir a su home
@@ -114,6 +116,20 @@ function AppRoutes() {
       <Route path="/admin/calls" element={
         <ProtectedRoute requiredRole="admin">
           <AdminCallsPage />
+        </ProtectedRoute>
+      } />
+
+      {/* Gestión de chats admin (protegido) — HUC04, HUC05, HUC06 */}
+      <Route path="/admin/chats" element={
+        <ProtectedRoute requiredRole="admin">
+          <AdminChatsPage />
+        </ProtectedRoute>
+      } />
+
+      {/* Sesión de chat activa (admin o participante) — HUC05, HUC06 */}
+      <Route path="/chat/:id" element={
+        <ProtectedRoute>
+          <ChatSessionPage />
         </ProtectedRoute>
       } />
 

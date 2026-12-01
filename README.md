@@ -78,9 +78,9 @@ principales funcionalidades de interacción.
 - [x] HUC01 — Crear escenarios de chat.
 - [x] HUC02 — Modificar escenarios.
 - [x] HUC03 — Asignar escenarios.
-- [ ] HUC04 — Configurar parámetros.
-- [ ] HUC05 — Controlar tiempo de respuesta.
-- [ ] HUC06 — Configurar tiempo máximo de espera.
+- [x] HUC04 — Configurar parámetros.
+- [x] HUC05 — Controlar tiempo de respuesta.
+- [x] HUC06 — Configurar tiempo máximo de espera.
 - [ ] HUC07 — Atender múltiples chats.
 - [ ] HUC08 — Adjuntar archivos.
 - [ ] HUC09 — Indicador de escritura.
