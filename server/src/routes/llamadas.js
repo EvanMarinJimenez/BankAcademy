@@ -1,7 +1,14 @@
 import { Router } from 'express'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { supabaseAdmin } from '../lib/supabase.js'
 
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
 const router = Router()
+const recordingsDir = path.join(__dirname, '../../uploads/recordings')
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Schema real de la BD:
@@ -34,7 +41,9 @@ router.get('/', async (req, res) => {
           fecha_salida,
           profile_id,
           profiles:profile_id(id, first_name, last_name, email)
-        )
+        ),
+        grabacion(id_grabacion, url_archivo, duracion),
+        transcripcion(id_transcripcion)
       `)
       .order('fecha_inicio', { ascending: false })
 
@@ -167,6 +176,50 @@ router.get('/random', async (req, res) => {
   }
 })
 
+// ─── GET /api/llamadas/grabaciones ──────────────────────────────────────────
+// HUL09: Listar todas las grabaciones con datos de la llamada, participante y escenario
+router.get('/grabaciones', async (req, res) => {
+  try {
+    const { data: grabaciones, error } = await supabaseAdmin
+      .from('grabacion')
+      .select(`
+        *,
+        llamada:id_llamada (
+          id_llamada,
+          tipo,
+          estado,
+          fecha_inicio,
+          fecha_fin,
+          duracion,
+          transcripcion (id_transcripcion),
+          simulacion:id_simulacion (
+            id_simulacion,
+            nombre,
+            tipo,
+            parametros
+          ),
+          participante_llamada (
+            profile_id,
+            profiles:profile_id (
+              id,
+              first_name,
+              last_name,
+              email
+            )
+          )
+        )
+      `)
+      .order('fecha_creacion', { ascending: false })
+
+    if (error) return res.status(400).json({ error: error.message })
+
+    return res.json({ grabaciones: grabaciones || [] })
+  } catch (err) {
+    console.error('GET /api/llamadas/grabaciones:', err)
+    return res.status(500).json({ error: 'Error del servidor al obtener grabaciones' })
+  }
+})
+
 // ─── GET /api/llamadas/:id ───────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   try {
@@ -295,6 +348,7 @@ router.patch('/:id/status', async (req, res) => {
     }
 
     const payload = { estado }
+    if (notas_admin !== undefined) payload.notas_admin = notas_admin || null
 
     // Registrar fecha de fin y duración al cerrar
     if (['finalizada', 'perdida', 'rechazada'].includes(estado)) {
@@ -336,8 +390,9 @@ router.patch('/:id/status', async (req, res) => {
         .eq('id_llamada', id)
     }
 
-    // Notificar vía socket a todos los participantes de la llamada
+    // Notificar vía socket a la sala de la llamada (p. ej. el admin que espera) y a los participantes
     const io = req.app.get('io')
+    io?.to(`call_${id}`).emit('llamada:estado', { id_llamada: data.id_llamada, estado: data.estado })
     if (io && data?.participante_llamada) {
       data.participante_llamada.forEach((pl) => {
         if (pl.profile_id) {
@@ -353,6 +408,178 @@ router.patch('/:id/status', async (req, res) => {
   } catch (err) {
     console.error('PATCH /api/llamadas/:id/status:', err)
     return res.status(500).json({ error: 'Error del servidor' })
+  }
+})
+
+// ─── POST /api/llamadas/liberar-todas ────────────────────────────────────────
+// Admin: marcar todas las llamadas "en_curso" como "finalizada" para liberar participantes
+router.post('/liberar-todas', async (req, res) => {
+  try {
+    const fechaFin = new Date().toISOString()
+    const { data, error } = await supabaseAdmin
+      .from('llamada')
+      .update({ estado: 'finalizada', fecha_fin: fechaFin })
+      .eq('estado', 'en_curso')
+      .select('id_llamada')
+
+    if (error) return res.status(400).json({ error: error.message })
+
+    return res.json({
+      message: `${(data || []).length} llamada(s) liberada(s) exitosamente`,
+      liberadas: (data || []).map((l) => l.id_llamada),
+    })
+  } catch (err) {
+    console.error('POST /api/llamadas/liberar-todas:', err)
+    return res.status(500).json({ error: 'Error del servidor' })
+  }
+})
+
+// ─── POST /api/llamadas/:id/grabacion ───────────────────────────────────────
+// HUL09: Guardar archivo de audio y registrar en la tabla grabacion
+router.post('/:id/grabacion', async (req, res) => {
+  try {
+    const { id } = req.params
+    const { audio_base64, duracion, formato } = req.body
+
+    if (!audio_base64) {
+      return res.status(400).json({ error: 'El audio de la grabación es obligatorio.' })
+    }
+
+    // Una sola grabación por llamada
+    const { data: existente } = await supabaseAdmin
+      .from('grabacion')
+      .select('id_grabacion')
+      .eq('id_llamada', id)
+      .maybeSingle()
+
+    if (existente) {
+      return res.status(409).json({ error: 'Esta llamada ya tiene una grabación.' })
+    }
+
+    const extension = formato === 'mp4' ? 'mp4' : 'webm'
+    const fileName = `grabacion_llamada_${Number(id)}_${Date.now()}.${extension}`
+    const filePath = path.join(recordingsDir, fileName)
+    const buffer = Buffer.from(audio_base64.slice(audio_base64.indexOf(',') + 1), 'base64')
+
+    await fs.promises.mkdir(recordingsDir, { recursive: true })
+    await fs.promises.writeFile(filePath, buffer)
+
+    const { data, error } = await supabaseAdmin
+      .from('grabacion')
+      .insert({
+        id_llamada: Number(id),
+        // Ruta relativa: el navegador la pide al mismo origen y Vite la reenvía al servidor
+        url_archivo: `/uploads/recordings/${fileName}`,
+        duracion: duracion ? Number(duracion) : null,
+      })
+      .select()
+      .single()
+
+    if (error) {
+      // Si la base rechaza el registro, no dejar el archivo huérfano
+      await fs.promises.rm(filePath, { force: true })
+      const status = error.code === '23505' ? 409 : 400
+      return res.status(status).json({ error: error.message })
+    }
+
+    return res.status(201).json({ message: 'Grabación almacenada exitosamente', grabacion: data })
+  } catch (err) {
+    console.error('POST /api/llamadas/:id/grabacion:', err)
+    return res.status(500).json({ error: 'Error al almacenar grabación' })
+  }
+})
+
+// ─── GET /api/llamadas/:id/grabacion ────────────────────────────────────────
+router.get('/:id/grabacion', async (req, res) => {
+  try {
+    const { id } = req.params
+    const { data, error } = await supabaseAdmin
+      .from('grabacion')
+      .select('*')
+      .eq('id_llamada', id)
+      .maybeSingle()
+
+    if (error) return res.status(400).json({ error: error.message })
+    return res.json({ grabacion: data })
+  } catch (err) {
+    console.error('GET /api/llamadas/:id/grabacion:', err)
+    return res.status(500).json({ error: 'Error del servidor' })
+  }
+})
+
+// ─── POST /api/llamadas/:id/transcripcion ───────────────────────────────────
+// HUL08: Guardar transcripción generada durante la llamada
+router.post('/:id/transcripcion', async (req, res) => {
+  try {
+    const { id } = req.params
+    const { contenido, idioma = 'es-CR' } = req.body
+
+    if (!contenido) {
+      return res.status(400).json({ error: 'El contenido de la transcripción es obligatorio' })
+    }
+
+    const contenidoStr = typeof contenido === 'string' ? contenido : JSON.stringify(contenido)
+
+    const { data, error } = await supabaseAdmin
+      .from('transcripcion')
+      .insert({
+        id_llamada: Number(id),
+        contenido: contenidoStr,
+        idioma,
+      })
+      .select()
+      .single()
+
+    if (error) return res.status(400).json({ error: error.message })
+
+    return res.status(201).json({ message: 'Transcripción guardada exitosamente', transcripcion: data })
+  } catch (err) {
+    console.error('POST /api/llamadas/:id/transcripcion:', err)
+    return res.status(500).json({ error: 'Error al guardar transcripción' })
+  }
+})
+
+// ─── GET /api/llamadas/:id/transcripcion ────────────────────────────────────
+router.get('/:id/transcripcion', async (req, res) => {
+  try {
+    const { id } = req.params
+    const { data, error } = await supabaseAdmin
+      .from('transcripcion')
+      .select('*')
+      .eq('id_llamada', id)
+      .maybeSingle()
+
+    if (error) return res.status(400).json({ error: error.message })
+    return res.json({ transcripcion: data })
+  } catch (err) {
+    console.error('GET /api/llamadas/:id/transcripcion:', err)
+    return res.status(500).json({ error: 'Error del servidor' })
+  }
+})
+
+// ─── DELETE /api/llamadas/grabaciones/:id_grabacion ─────────────────────────
+// Borra el registro y su archivo de audio
+router.delete('/grabaciones/:id_grabacion', async (req, res) => {
+  try {
+    const { id_grabacion } = req.params
+    const { data, error } = await supabaseAdmin
+      .from('grabacion')
+      .delete()
+      .eq('id_grabacion', Number(id_grabacion))
+      .select()
+      .maybeSingle()
+
+    if (error) return res.status(400).json({ error: error.message })
+    if (!data) return res.status(404).json({ error: 'Grabación no encontrada' })
+
+    // basename evita borrar algo fuera de la carpeta de grabaciones
+    const fileName = path.basename(new URL(data.url_archivo, 'http://localhost').pathname)
+    await fs.promises.rm(path.join(recordingsDir, fileName), { force: true })
+
+    return res.json({ message: 'Grabación eliminada', grabacion: data })
+  } catch (err) {
+    console.error('DELETE /api/llamadas/grabaciones/:id_grabacion:', err)
+    return res.status(500).json({ error: 'Error del servidor al eliminar grabación' })
   }
 })
 

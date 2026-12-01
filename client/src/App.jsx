@@ -13,6 +13,8 @@ import AdminHomePage from './pages/AdminHomePage'
 import AdminUsersPage from './pages/AdminUsersPage'
 import AdminScenariosPage from './pages/AdminScenariosPage'
 import AdminCallsPage from './pages/AdminCallsPage'
+import AdminRecordingsPage from './pages/AdminRecordingsPage'
+import AdminCallHistoryPage from './pages/AdminCallHistoryPage'
 import CallSessionPage from './pages/CallSessionPage'
 import ProfilePage from './pages/ProfilePage'
 
@@ -115,9 +117,23 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
 
-      {/* Sesión de llamada activa (participante) — HUL06, HUL07 */}
+      {/* Historial de llamadas admin (protegido) */}
+      <Route path="/admin/call-history" element={
+        <ProtectedRoute requiredRole="admin">
+          <AdminCallHistoryPage />
+        </ProtectedRoute>
+      } />
+
+      {/* Grabaciones y transcripciones admin (protegido) — HUL08, HUL09 */}
+      <Route path="/admin/recordings" element={
+        <ProtectedRoute requiredRole="admin">
+          <AdminRecordingsPage />
+        </ProtectedRoute>
+      } />
+
+      {/* Sesión de llamada activa (admin o participante) — HUL06, HUL07, HUL08, HUL09 */}
       <Route path="/llamada/:id" element={
-        <ProtectedRoute requiredRole="participant">
+        <ProtectedRoute>
           <CallSessionPage />
         </ProtectedRoute>
       } />

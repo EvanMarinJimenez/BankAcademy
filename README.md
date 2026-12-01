@@ -60,11 +60,11 @@ incluyendo comunicación, transcripción, grabación e historial.
 
 - [x] HUL06 — Iniciar llamada aleatoria.
 - [x] HUL07 — Llamar a un estudiante específico.
-- [ ] HUL08 — Transcripción en tiempo real.
-- [ ] HUL09 — Almacenar grabaciones.
-- [ ] HUL10 — Historial de llamadas.
-- [ ] HUL11 — Reproducir grabaciones.
-- [ ] HUL14 — Finalizar llamada.
+- [x] HUL08 — Transcripción en tiempo real.
+- [x] HUL09 — Almacenar grabaciones.
+- [x] HUL10 — Historial de llamadas.
+- [x] HUL11 — Reproducir grabaciones.
+- [x] HUL14 — Finalizar llamada.
 
 ---
 
@@ -75,9 +75,9 @@ principales funcionalidades de interacción.
 
 ### Historias de usuario
 
-- [ ] HUC01 — Crear escenarios de chat.
-- [ ] HUC02 — Modificar escenarios.
-- [ ] HUC03 — Asignar escenarios.
+- [x] HUC01 — Crear escenarios de chat.
+- [x] HUC02 — Modificar escenarios.
+- [x] HUC03 — Asignar escenarios.
 - [ ] HUC04 — Configurar parámetros.
 - [ ] HUC05 — Controlar tiempo de respuesta.
 - [ ] HUC06 — Configurar tiempo máximo de espera.
