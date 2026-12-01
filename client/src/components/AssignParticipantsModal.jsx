@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { X, Search, Users, Check, AlertCircle, RefreshCw } from 'lucide-react'
 
 const API_USERS = '/api/users'
@@ -16,6 +16,7 @@ export default function AssignParticipantsModal({
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
+  const savingRef = useRef(false)
 
   useEffect(() => {
     if (!isOpen || !scenario) return
@@ -108,6 +109,8 @@ export default function AssignParticipantsModal({
   }
 
   const handleSave = async () => {
+    if (savingRef.current) return
+    savingRef.current = true
     setSaving(true)
     setError('')
     try {
@@ -125,6 +128,7 @@ export default function AssignParticipantsModal({
     } catch (err) {
       setError(err.message || 'Error al guardar asignaciones')
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }

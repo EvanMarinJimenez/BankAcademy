@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   X, BookOpen, Tag, Settings, Calendar, AlertCircle,
-  Clock, Sliders, Award, AlertTriangle, ShieldCheck, Users, Search
+  Clock, Sliders, AlertTriangle, ShieldCheck, Users, Search, MessageCircle
 } from 'lucide-react'
 
 const API_USERS = '/api/users'
@@ -38,13 +38,21 @@ const TONOS_CLIENTE = [
   { value: 'confundido', label: 'Confundido / Adulto mayor' },
 ]
 
+const CATEGORIAS_CHAT = [
+  { value: 'Consultas', label: 'Consultas' },
+  { value: 'Reclamos', label: 'Reclamos' },
+  { value: 'Seguridad', label: 'Seguridad' },
+  { value: 'Información', label: 'Información' },
+  { value: 'Soporte técnico', label: 'Soporte técnico' },
+]
+
 const ANTICIPACIONES = [
   { value: 1, label: '1 hora antes' },
   { value: 24, label: '1 día antes' },
   { value: 72, label: '3 días antes' },
 ]
 
-function getInitialFormState(scenario, mode) {
+function getInitialFormState(scenario, mode, defaultTipo = 'llamada') {
   const params = scenario?.parametros || {}
 
   if (scenario && mode === 'edit') {
@@ -62,6 +70,9 @@ function getInitialFormState(scenario, mode) {
       intentosMax: params.intentos_max ?? 2,
       umbralAprobacion: params.umbral_aprobacion ?? 70,
       tonoCliente: params.tono_cliente || 'normal',
+      // Campos específicos de chat (HUC01 / HUC02)
+      categoria: params.categoria || 'Consultas',
+      mensajeInicial: params.mensaje_inicial || '',
       // Recordatorio
       recordatorioActivo: params.recordatorio?.activo ?? false,
       recordatorioHoras: params.recordatorio?.horas_antes ?? 24,
@@ -71,7 +82,7 @@ function getInitialFormState(scenario, mode) {
   return {
     nombre: '',
     descripcion: '',
-    tipo: 'llamada',
+    tipo: defaultTipo || 'llamada',
     modalidad: 'individual',
     fechaInicio: '',
     fechaFin: '',
@@ -82,8 +93,11 @@ function getInitialFormState(scenario, mode) {
     intentosMax: 2,
     umbralAprobacion: 70,
     tonoCliente: 'normal',
-    // Recordatorio
-    recordatorioActivo: true,
+    // Campos específicos de chat (HUC01 / HUC02)
+    categoria: 'Consultas',
+    mensajeInicial: '',
+    // Recordatorio (opcional, desactivado por defecto)
+    recordatorioActivo: false,
     recordatorioHoras: 24,
   }
 }
@@ -92,10 +106,11 @@ export default function ScenarioFormModal({
   isOpen,
   mode = 'create', // 'create' | 'edit'
   scenario = null,
+  defaultTipo = 'llamada',
   onClose,
   onSuccess,
 }) {
-  const initialState = getInitialFormState(scenario, mode)
+  const initialState = getInitialFormState(scenario, mode, defaultTipo)
 
   const [nombre, setNombre] = useState(initialState.nombre)
   const [descripcion, setDescripcion] = useState(initialState.descripcion)
@@ -112,12 +127,18 @@ export default function ScenarioFormModal({
   const [umbralAprobacion, setUmbralAprobacion] = useState(initialState.umbralAprobacion)
   const [tonoCliente, setTonoCliente] = useState(initialState.tonoCliente)
 
+  // Campos de chat
+  const [categoria, setCategoria] = useState(initialState.categoria)
+  const [mensajeInicial, setMensajeInicial] = useState(initialState.mensajeInicial)
+
   // Recordatorio
   const [recordatorioActivo, setRecordatorioActivo] = useState(initialState.recordatorioActivo)
   const [recordatorioHoras, setRecordatorioHoras] = useState(initialState.recordatorioHoras)
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const submittingRef = useRef(false)
+  const createdIdRef = useRef(null)
 
   // Participantes del escenario
   const [usuarios, setUsuarios] = useState([])
@@ -207,6 +228,7 @@ export default function ScenarioFormModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (submittingRef.current) return
     setError('')
 
     if (!nombre.trim()) {
@@ -214,18 +236,27 @@ export default function ScenarioFormModal({
       return
     }
 
-    if (duracionMinutos <= 0) {
+    if (!duracionMinutos || Number(duracionMinutos) <= 0) {
       setError('La duración debe ser mayor a 0 minutos.')
       return
     }
 
+    if (fechaInicio && fechaFin && new Date(fechaFin) < new Date(fechaInicio)) {
+      setError('La fecha de fin no puede ser anterior a la fecha de inicio.')
+      return
+    }
+
+    submittingRef.current = true
     setLoading(true)
     try {
-      const url = mode === 'create'
-        ? '/api/simulaciones'
-        : `/api/simulaciones/${scenario.id_simulacion}`
+      const targetId = mode === 'edit' ? scenario.id_simulacion : createdIdRef.current
+      const url = targetId
+        ? `/api/simulaciones/${targetId}`
+        : '/api/simulaciones'
 
-      const method = mode === 'create' ? 'POST' : 'PUT'
+      const method = targetId ? 'PUT' : 'POST'
+
+      const incluyeChat = tipo === 'chat' || tipo === 'mixto'
 
       const payload = {
         nombre: nombre.trim(),
@@ -242,9 +273,15 @@ export default function ScenarioFormModal({
           intentos_max: Number(intentosMax),
           umbral_aprobacion: Number(umbralAprobacion),
           tono_cliente: tonoCliente,
-          // Recordatorio automático
+          ...(incluyeChat
+            ? {
+                categoria,
+                mensaje_inicial: mensajeInicial.trim(),
+              }
+            : {}),
+          // Recordatorio automático (solo activo si el escenario está programado)
           recordatorio: {
-            activo: recordatorioActivo,
+            activo: estado === 'programada' && recordatorioActivo,
             horas_antes: Number(recordatorioHoras),
           },
         },
@@ -259,10 +296,14 @@ export default function ScenarioFormModal({
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Error al procesar la solicitud')
 
+      if (!targetId && data.simulacion?.id_simulacion) {
+        createdIdRef.current = data.simulacion.id_simulacion
+      }
+
       // El escenario ya está guardado: si esto falla, se avisa en vez de reintentar el
       // formulario, que crearía un duplicado. Sin la lista cargada no se toca lo asignado.
       let advertencia = ''
-      if (participantesCargados && (mode === 'edit' || seleccionados.size > 0)) {
+      if (participantesCargados && (targetId || seleccionados.size > 0)) {
         try {
           const resAsignacion = await fetch(`${API_SIMULACIONES}/${data.simulacion.id_simulacion}/assign`, {
             method: 'PUT',
@@ -280,6 +321,7 @@ export default function ScenarioFormModal({
     } catch (err) {
       setError(err.message || 'Ocurrió un error inesperado')
     } finally {
+      submittingRef.current = false
       setLoading(false)
     }
   }
@@ -370,7 +412,7 @@ export default function ScenarioFormModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           {/* Nombre */}
           <div style={{ marginBottom: '1rem' }}>
             <label style={labelStyle}>Nombre del escenario *</label>
@@ -381,7 +423,11 @@ export default function ScenarioFormModal({
                 required
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
-                placeholder="Ej. Reclamo por cargo no reconocido"
+                placeholder={
+                  tipo === 'chat'
+                    ? 'Ej. Consulta de saldo o reclamo por cargo en tarjeta'
+                    : 'Ej. Reclamo por cargo no reconocido'
+                }
                 disabled={loading}
                 style={inputStyle}
               />
@@ -447,6 +493,64 @@ export default function ScenarioFormModal({
               </div>
             </div>
           </div>
+
+          {/* CONFIGURACIÓN DE CHAT (HUC01 / HUC02) */}
+          {(tipo === 'chat' || tipo === 'mixto') && (
+            <div style={{
+              margin: '1.25rem 0',
+              padding: '1.15rem',
+              backgroundColor: '#F5F3FF',
+              borderRadius: '12px',
+              border: '1px solid #DDD6FE',
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
+                <MessageCircle size={18} style={{ color: '#6D28D9' }} />
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
+                  Detalles del Escenario de Chat
+                </h3>
+              </div>
+
+              <div style={{ marginBottom: '0.85rem' }}>
+                <label style={labelStyle}>Categoría del chat *</label>
+                <div style={{ position: 'relative' }}>
+                  <Tag size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8', pointerEvents: 'none' }} />
+                  <select
+                    value={categoria}
+                    onChange={(e) => setCategoria(e.target.value)}
+                    disabled={loading}
+                    style={{ ...inputStyle, cursor: 'pointer' }}
+                  >
+                    {CATEGORIAS_CHAT.map((c) => (
+                      <option key={c.value} value={c.value}>{c.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label style={labelStyle}>Mensaje inicial del cliente</label>
+                <textarea
+                  value={mensajeInicial}
+                  onChange={(e) => setMensajeInicial(e.target.value)}
+                  placeholder="Ej. Hola, buenas tardes. Quisiera saber por qué aparece un cargo que no reconozco en mi tarjeta."
+                  disabled={loading}
+                  rows={2}
+                  style={{
+                    width: '100%',
+                    padding: '0.625rem 0.75rem',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '8px',
+                    fontSize: '0.875rem',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    resize: 'vertical',
+                    fontFamily: 'inherit',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
           {/* PARÁMETROS DE SIMULACIÓN */}
           <div style={{
@@ -552,7 +656,8 @@ export default function ScenarioFormModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
               <Calendar size={18} style={{ color: '#1E3A8A' }} />
               <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
-                Programación de la Simulación
+                Programación de la Simulación{' '}
+                <span style={{ fontSize: '0.78rem', fontWeight: 500, color: '#64748B' }}>(opcional)</span>
               </h3>
             </div>
 
@@ -579,7 +684,7 @@ export default function ScenarioFormModal({
                     type="datetime-local"
                     value={fechaFin}
                     onChange={(e) => setFechaFin(e.target.value)}
-                    min={fechaInicio}
+                    min={fechaInicio || undefined}
                     disabled={loading}
                     style={inputStyle}
                   />
@@ -661,12 +766,16 @@ export default function ScenarioFormModal({
 
           {/* Participantes */}
           <div style={{ marginBottom: '1.25rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
               <Users size={18} style={{ color: '#1E3A8A' }} />
               <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
-                Participantes ({seleccionados.size} seleccionados)
+                Participantes ({seleccionados.size} seleccionados){' '}
+                <span style={{ fontSize: '0.78rem', fontWeight: 500, color: '#64748B' }}>(opcional)</span>
               </h3>
             </div>
+            <p style={{ margin: '0 0 0.65rem', fontSize: '0.78rem', color: '#64748B' }}>
+              No es obligatorio asignar participantes al crear el escenario; puedes hacerlo después desde la tabla.
+            </p>
 
             {errorParticipantes ? (
               <p role="alert" style={{ margin: 0, fontSize: '0.85rem', color: '#B91C1C' }}>

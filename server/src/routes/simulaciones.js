@@ -51,7 +51,8 @@ router.get('/mis-simulaciones/:profileId', async (req, res) => {
           modalidad,
           fecha_inicio,
           fecha_fin,
-          estado
+          estado,
+          parametros
         )
       `)
       .eq('profile_id', profileId)
@@ -241,26 +242,33 @@ router.post('/:id/cancel', async (req, res) => {
 
     if (error) return res.status(400).json({ error: error.message })
     if (!simulacion) {
-      return res.status(409).json({ error: 'Solo se pueden cancelar llamadas en estado programada.' })
+      return res.status(409).json({ error: 'Solo se pueden cancelar simulaciones en estado programada.' })
     }
 
     const fecha = simulacion.fecha_inicio
       ? ` del ${formatearFecha(simulacion.fecha_inicio)}`
       : ''
 
+    const etiquetaTipo =
+      simulacion.tipo === 'chat'
+        ? { titulo: 'Chat cancelado', articulo: 'Tu chat', participio: 'cancelado', ok: 'Chat cancelado exitosamente' }
+        : simulacion.tipo === 'llamada'
+          ? { titulo: 'Llamada cancelada', articulo: 'Tu llamada', participio: 'cancelada', ok: 'Llamada cancelada exitosamente' }
+          : { titulo: 'Simulación cancelada', articulo: 'Tu simulación', participio: 'cancelada', ok: 'Simulación cancelada exitosamente' }
+
     try {
       const avisados = await notificarParticipantes(simulacion, {
         tipo: 'cancelacion',
-        titulo: 'Llamada cancelada',
-        mensaje: `Tu llamada "${simulacion.nombre}"${fecha} fue cancelada.`,
+        titulo: etiquetaTipo.titulo,
+        mensaje: `${etiquetaTipo.articulo} "${simulacion.nombre}"${fecha} fue ${etiquetaTipo.participio}.`,
       })
-      return res.json({ message: 'Llamada cancelada exitosamente', simulacion, participantes_avisados: avisados })
+      return res.json({ message: etiquetaTipo.ok, simulacion, participantes_avisados: avisados })
     } catch (errorAviso) {
       console.error('POST /api/simulaciones/:id/cancel (avisos):', errorAviso)
       return res.json({
-        message: 'Llamada cancelada exitosamente',
+        message: etiquetaTipo.ok,
         simulacion,
-        advertencia: 'La llamada se canceló, pero no se pudo avisar a los participantes.',
+        advertencia: 'La simulación se canceló, pero no se pudo avisar a los participantes.',
       })
     }
   } catch (err) {
@@ -311,6 +319,8 @@ router.put('/:id/assign', async (req, res) => {
       return res.status(400).json({ error: 'profile_ids debe ser un array' })
     }
 
+    const uniqueIds = [...new Set(profile_ids.filter(Boolean))]
+
     // 1. Obtener asignaciones actuales
     const { data: current, error: getErr } = await supabaseAdmin
       .from('participante_simulacion')
@@ -322,7 +332,7 @@ router.put('/:id/assign', async (req, res) => {
     const currentIds = (current || []).map((c) => c.profile_id)
 
     // A eliminar
-    const toRemove = currentIds.filter((cid) => !profile_ids.includes(cid))
+    const toRemove = currentIds.filter((cid) => !uniqueIds.includes(cid))
     if (toRemove.length > 0) {
       const { error: delErr } = await supabaseAdmin
         .from('participante_simulacion')
@@ -334,7 +344,7 @@ router.put('/:id/assign', async (req, res) => {
     }
 
     // A agregar
-    const toAdd = profile_ids.filter((nid) => !currentIds.includes(nid))
+    const toAdd = uniqueIds.filter((nid) => !currentIds.includes(nid))
     if (toAdd.length > 0) {
       const rows = toAdd.map((pid) => ({
         id_simulacion: Number(id),
@@ -346,12 +356,12 @@ router.put('/:id/assign', async (req, res) => {
 
       const { error: insErr } = await supabaseAdmin
         .from('participante_simulacion')
-        .insert(rows)
+        .upsert(rows, { onConflict: 'id_simulacion,profile_id' })
 
       if (insErr) return res.status(400).json({ error: insErr.message })
     }
 
-    return res.json({ message: 'Asignaciones actualizadas exitosamente', total: profile_ids.length })
+    return res.json({ message: 'Asignaciones actualizadas exitosamente', total: uniqueIds.length })
   } catch (err) {
     console.error('PUT /api/simulaciones/:id/assign:', err)
     return res.status(500).json({ error: 'Error del servidor' })
@@ -374,6 +384,49 @@ router.delete('/:id/assign/:profileId', async (req, res) => {
     return res.json({ message: 'Participante desasignado exitosamente' })
   } catch (err) {
     console.error('DELETE /api/simulaciones/:id/assign/:profileId:', err)
+    return res.status(500).json({ error: 'Error del servidor' })
+  }
+})
+
+// DELETE /api/simulaciones/:id — eliminar escenario (HUC02)
+router.delete('/:id', async (req, res) => {
+  try {
+    const { id } = req.params
+
+    const { data: existente, error: errFind } = await supabaseAdmin
+      .from('simulacion')
+      .select('id_simulacion, nombre, tipo')
+      .eq('id_simulacion', id)
+      .maybeSingle()
+
+    if (errFind) return res.status(400).json({ error: errFind.message })
+    if (!existente) return res.status(404).json({ error: 'Escenario no encontrado.' })
+
+    // Limpiar asignaciones asociadas antes de eliminar el escenario
+    const { error: errAsig } = await supabaseAdmin
+      .from('participante_simulacion')
+      .delete()
+      .eq('id_simulacion', id)
+
+    if (errAsig) return res.status(400).json({ error: errAsig.message })
+
+    const { error: errDel } = await supabaseAdmin
+      .from('simulacion')
+      .delete()
+      .eq('id_simulacion', id)
+
+    if (errDel) {
+      if (errDel.code === '23503') {
+        return res.status(409).json({
+          error: 'No se puede eliminar este escenario porque ya tiene sesiones o registros asociados. Puedes desactivarlo en su lugar.',
+        })
+      }
+      return res.status(400).json({ error: errDel.message })
+    }
+
+    return res.json({ message: 'Escenario eliminado exitosamente', id_simulacion: Number(id) })
+  } catch (err) {
+    console.error('DELETE /api/simulaciones/:id:', err)
     return res.status(500).json({ error: 'Error del servidor' })
   }
 })

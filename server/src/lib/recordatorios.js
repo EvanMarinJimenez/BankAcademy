@@ -57,18 +57,28 @@ export async function notificarParticipantes(simulacion, { tipo, titulo, mensaje
 export async function enviarRecordatoriosPendientes(ahora = new Date()) {
   const { data, error } = await supabaseAdmin
     .from('simulacion')
-    .select('id_simulacion, nombre, estado, fecha_inicio, parametros')
+    .select('id_simulacion, nombre, tipo, estado, fecha_inicio, parametros')
     .eq('estado', 'programada')
     .not('fecha_inicio', 'is', null)
 
   if (error) throw error
 
-  // Solo consulta estados 'programada': cancelar una llamada frena sus recordatorios.
+  // Solo consulta estados 'programada': cancelar una simulación frena sus recordatorios.
   for (const simulacion of data.filter((s) => debeEnviarRecordatorio(s, ahora))) {
+    const esChat = simulacion.tipo === 'chat'
+    const esLlamada = simulacion.tipo === 'llamada'
+    const titulo = esChat
+      ? 'Recordatorio de chat programado'
+      : esLlamada
+        ? 'Recordatorio de llamada programada'
+        : 'Recordatorio de simulación programada'
+    const prefijo = esChat ? 'Tu chat' : esLlamada ? 'Tu llamada' : 'Tu simulación'
+    const participio = esChat ? 'programado' : 'programada'
+
     await notificarParticipantes(simulacion, {
       tipo: 'recordatorio',
-      titulo: 'Recordatorio de llamada programada',
-      mensaje: `Tu llamada "${simulacion.nombre}" está programada para el ${formatearFecha(simulacion.fecha_inicio)}`,
+      titulo,
+      mensaje: `${prefijo} "${simulacion.nombre}" está ${participio} para el ${formatearFecha(simulacion.fecha_inicio)}`,
     })
   }
 }

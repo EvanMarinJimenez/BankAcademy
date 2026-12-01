@@ -108,6 +108,9 @@ export default function HomePage() {
   }
 
   const firstName = profile?.first_name || 'Participante'
+  const asignacionesVisibles = asignaciones.filter(
+    (a) => a.simulacion && a.simulacion.estado !== 'inactiva'
+  )
 
   return (
     <div style={{ backgroundColor: '#F8FAFC', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -229,7 +232,7 @@ export default function HomePage() {
             <span className="queue-count">
               {loadingQueue
                 ? 'Cargando...'
-                : `${asignaciones.length} asignada${asignaciones.length === 1 ? '' : 's'}`}
+                : `${asignacionesVisibles.length} asignada${asignacionesVisibles.length === 1 ? '' : 's'}`}
             </span>
           </div>
 
@@ -238,7 +241,7 @@ export default function HomePage() {
               <div style={{ padding: '2rem', textAlign: 'center', color: '#94A3B8' }}>
                 <p style={{ margin: 0 }}>Cargando tus simulaciones...</p>
               </div>
-            ) : asignaciones.length === 0 ? (
+            ) : asignacionesVisibles.length === 0 ? (
               <div
                 style={{
                   padding: '2.5rem 1.5rem',
@@ -271,10 +274,11 @@ export default function HomePage() {
                 </p>
               </div>
             ) : (
-              asignaciones.map((asig) => {
+              asignacionesVisibles.map((asig) => {
                 const sim = asig.simulacion || {}
                 const isChat = sim.tipo === 'chat'
                 const isLlamada = sim.tipo === 'llamada'
+                const categoriaChat = sim.parametros?.categoria
 
                 return (
                   <div key={asig.id_participante || sim.id_simulacion} className="queue-item">
@@ -286,7 +290,17 @@ export default function HomePage() {
                       {isChat ? <MessageCircle size={20} /> : isLlamada ? <Phone size={20} /> : <Layers size={20} />}
                     </div>
                     <div className="queue-item__info">
-                      <p className="queue-item__name">{sim.nombre || 'Simulación de práctica'}</p>
+                      <p className="queue-item__name" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                        <span>{sim.nombre || 'Simulación de práctica'}</span>
+                        {(isChat || sim.tipo === 'mixto') && categoriaChat && (
+                          <span style={{
+                            fontSize: '0.7rem', fontWeight: 600, padding: '0.1rem 0.45rem',
+                            borderRadius: '999px', backgroundColor: '#EDE9FE', color: '#6D28D9',
+                          }}>
+                            {categoriaChat}
+                          </span>
+                        )}
+                      </p>
                       <p className="queue-item__meta">
                         {sim.descripcion ||
                           `${isChat ? 'Chat en vivo' : 'Llamada telefónica'} · Modalidad ${

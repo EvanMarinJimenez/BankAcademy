@@ -6,7 +6,7 @@ import ConfirmModal from '../components/ConfirmModal'
 import {
   Plus, Search, Phone, MessageCircle, Layers,
   Edit2, XCircle, Users, RefreshCw, Filter,
-  CheckCircle2, Clock, Sliders, CalendarX, Bell
+  CheckCircle2, Clock, CalendarX, Bell, Trash2
 } from 'lucide-react'
 
 const API = '/api/simulaciones'
@@ -96,7 +96,9 @@ export default function AdminScenariosPage() {
   const [assignModal, setAssignModal] = useState({ isOpen: false, scenario: null })
   const [confirmModal, setConfirmModal] = useState({ isOpen: false, scenario: null })
   const [cancelModal, setCancelModal] = useState({ isOpen: false, scenario: null })
+  const [deleteModal, setDeleteModal] = useState({ isOpen: false, scenario: null })
   const [cancelando, setCancelando] = useState(false)
+  const [eliminando, setEliminando] = useState(false)
   const [avisoAccion, setAvisoAccion] = useState('')
 
   const fetchSimulaciones = useCallback(async () => {
@@ -144,7 +146,7 @@ export default function AdminScenariosPage() {
     }
   }
 
-  // cancelar una llamada programada
+  // cancelar una simulación programada
   const handleCancelarLlamada = async () => {
     const { scenario } = cancelModal
     if (!scenario) return
@@ -153,22 +155,42 @@ export default function AdminScenariosPage() {
     try {
       const res = await fetch(`${API}/${scenario.id_simulacion}/cancel`, { method: 'POST' })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'No se pudo cancelar la llamada.')
+      if (!res.ok) throw new Error(data.error || 'No se pudo cancelar la simulación.')
       if (data.advertencia) setAvisoAccion(data.advertencia)
       fetchSimulaciones()
     } catch (err) {
-      setAvisoAccion(err.message || 'No se pudo cancelar la llamada.')
+      setAvisoAccion(err.message || 'No se pudo cancelar la simulación.')
     } finally {
       setCancelando(false)
       setCancelModal({ isOpen: false, scenario: null })
     }
   }
 
+  // eliminar escenario de chat (HUC02)
+  const handleEliminarEscenario = async () => {
+    const { scenario } = deleteModal
+    if (!scenario) return
+    setEliminando(true)
+    setAvisoAccion('')
+    try {
+      const res = await fetch(`${API}/${scenario.id_simulacion}`, { method: 'DELETE' })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'No se pudo eliminar el escenario.')
+      fetchSimulaciones()
+    } catch (err) {
+      setAvisoAccion(err.message || 'No se pudo eliminar el escenario.')
+    } finally {
+      setEliminando(false)
+      setDeleteModal({ isOpen: false, scenario: null })
+    }
+  }
+
   const totalActivos = simulaciones.filter((s) => s.estado === 'activa').length
+  const totalChats = simulaciones.filter((s) => s.tipo === 'chat').length
   const totalProgramados = simulaciones.filter((s) => s.estado === 'programada').length
 
   return (
-    <AdminLayout pageTitle="Sprint 2" sectionTitle="Escenarios de Llamadas">
+    <AdminLayout pageTitle="Simulaciones" sectionTitle="Escenarios de Simulación">
       <div style={{ padding: '0 2rem 2rem' }}>
 
         {/* KPIs */}
@@ -176,6 +198,7 @@ export default function AdminScenariosPage() {
           {[
             { label: 'Total escenarios', value: simulaciones.length, icon: Layers, bg: '#EFF6FF', color: '#3B82F6' },
             { label: 'Activos', value: totalActivos, icon: CheckCircle2, bg: '#ECFDF5', color: '#10B981' },
+            { label: 'De chat', value: totalChats, icon: MessageCircle, bg: '#EDE9FE', color: '#6D28D9' },
             { label: 'Programados', value: totalProgramados, icon: Clock, bg: '#FEF3C7', color: '#D97706' },
           ].map((kpi) => {
             const Icon = kpi.icon
@@ -346,10 +369,28 @@ export default function AdminScenariosPage() {
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                           <TipoIcon tipo={sim.tipo} />
                           <div>
-                            <p style={{ margin: 0, fontWeight: 600, color: '#1E293B' }}>{sim.nombre}</p>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                              <p style={{ margin: 0, fontWeight: 600, color: '#1E293B' }}>{sim.nombre}</p>
+                              {(sim.tipo === 'chat' || sim.tipo === 'mixto') && sim.parametros?.categoria && (
+                                <span style={{
+                                  fontSize: '0.68rem', fontWeight: 600, padding: '0.12rem 0.45rem',
+                                  borderRadius: '999px', backgroundColor: '#EDE9FE', color: '#6D28D9',
+                                }}>
+                                  {sim.parametros.categoria}
+                                </span>
+                              )}
+                            </div>
                             {sim.descripcion && (
                               <p style={{ margin: '0.15rem 0 0', fontSize: '0.78rem', color: '#94A3B8', maxWidth: '260px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {sim.descripcion}
+                              </p>
+                            )}
+                            {(sim.tipo === 'chat' || sim.tipo === 'mixto') && sim.parametros?.mensaje_inicial && (
+                              <p
+                                title={sim.parametros.mensaje_inicial}
+                                style={{ margin: '0.15rem 0 0', fontSize: '0.74rem', color: '#6D28D9', maxWidth: '260px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontStyle: 'italic' }}
+                              >
+                                “{sim.parametros.mensaje_inicial}”
                               </p>
                             )}
                           </div>
@@ -460,8 +501,8 @@ export default function AdminScenariosPage() {
                           {sim.estado === 'programada' && (
                             <button
                               onClick={() => setCancelModal({ isOpen: true, scenario: sim })}
-                              title="Cancelar llamada programada"
-                              aria-label="Cancelar llamada programada"
+                              title={sim.tipo === 'chat' ? 'Cancelar chat programado' : 'Cancelar llamada programada'}
+                              aria-label={sim.tipo === 'chat' ? 'Cancelar chat programado' : 'Cancelar llamada programada'}
                               style={{
                                 padding: '0.4rem', borderRadius: '6px', border: '1px solid #FCA5A5',
                                 backgroundColor: '#FFFFFF', cursor: 'pointer', display: 'flex',
@@ -469,6 +510,23 @@ export default function AdminScenariosPage() {
                               }}
                             >
                               <CalendarX size={15} />
+                            </button>
+                          )}
+                          {sim.tipo === 'chat' && (
+                            <button
+                              onClick={() => setDeleteModal({ isOpen: true, scenario: sim })}
+                              title="Eliminar escenario de chat"
+                              aria-label="Eliminar escenario de chat"
+                              style={{
+                                padding: '0.4rem', borderRadius: '6px', border: '1px solid #FCA5A5',
+                                backgroundColor: '#FFF1F2', cursor: 'pointer', display: 'flex',
+                                alignItems: 'center', color: '#BE123C',
+                                transition: 'all 0.15s',
+                              }}
+                              onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#FEE2E2' }}
+                              onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#FFF1F2' }}
+                            >
+                              <Trash2 size={15} />
                             </button>
                           )}
                         </div>
@@ -484,10 +542,11 @@ export default function AdminScenariosPage() {
 
       {/* Modales */}
       <ScenarioFormModal
-        key={`${formModal.mode}-${formModal.scenario?.id_simulacion ?? 'new'}-${formModal.isOpen}`}
+        key={`${formModal.mode}-${formModal.scenario?.id_simulacion ?? 'new'}-${filterTipo}-${formModal.isOpen}`}
         isOpen={formModal.isOpen}
         mode={formModal.mode}
         scenario={formModal.scenario}
+        defaultTipo={filterTipo === 'chat' || filterTipo === 'mixto' ? filterTipo : 'llamada'}
         onClose={() => setFormModal({ isOpen: false, mode: 'create', scenario: null })}
         onSuccess={handleFormSuccess}
       />
@@ -515,14 +574,26 @@ export default function AdminScenariosPage() {
 
       <ConfirmModal
         isOpen={cancelModal.isOpen}
-        title="Cancelar llamada programada"
+        title={cancelModal.scenario?.tipo === 'chat' ? 'Cancelar chat programado' : 'Cancelar llamada programada'}
         message={`¿Deseas cancelar "${cancelModal.scenario?.nombre}"? Se avisará a los participantes asignados y no se enviarán más recordatorios.`}
-        confirmText="Cancelar llamada"
+        confirmText={cancelModal.scenario?.tipo === 'chat' ? 'Cancelar chat' : 'Cancelar llamada'}
         cancelText="Volver"
         isDanger
         loading={cancelando}
         onConfirm={handleCancelarLlamada}
         onCancel={() => setCancelModal({ isOpen: false, scenario: null })}
+      />
+
+      <ConfirmModal
+        isOpen={deleteModal.isOpen}
+        title="Eliminar escenario de chat"
+        message={`¿Deseas eliminar definitivamente el escenario "${deleteModal.scenario?.nombre}"? También se quitarán sus asignaciones actuales. Esta acción no se puede deshacer.`}
+        confirmText="Eliminar"
+        cancelText="Volver"
+        isDanger
+        loading={eliminando}
+        onConfirm={handleEliminarEscenario}
+        onCancel={() => setDeleteModal({ isOpen: false, scenario: null })}
       />
     </AdminLayout>
   )
