@@ -194,7 +194,7 @@ export default function ProfilePage() {
             }}
           >
             <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: '#1E293B', marginBottom: '1.25rem' }}>
-              Modificar Información Personal (HUU03)
+              Modificar Información Personal
             </h2>
 
             <form onSubmit={handleSaveProfile} autoComplete="off">

@@ -554,7 +554,7 @@ export default function ScenarioFormModal({
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
                 <MessageCircle size={18} style={{ color: '#6D28D9' }} />
                 <h3 style={{ fontSize: '0.95rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
-                  Parámetros del Escenario de Chat (HUC04 / HUC06)
+                  Parámetros del Escenario de Chat
                 </h3>
               </div>
 

@@ -81,9 +81,9 @@ principales funcionalidades de interacción.
 - [x] HUC04 — Configurar parámetros.
 - [x] HUC05 — Controlar tiempo de respuesta.
 - [x] HUC06 — Configurar tiempo máximo de espera.
-- [ ] HUC07 — Atender múltiples chats.
-- [ ] HUC08 — Adjuntar archivos.
-- [ ] HUC09 — Indicador de escritura.
+- [x] HUC07 — Atender múltiples chats.
+- [x] HUC08 — Adjuntar archivos.
+- [x] HUC09 — Indicador de escritura.
 
 ---
 

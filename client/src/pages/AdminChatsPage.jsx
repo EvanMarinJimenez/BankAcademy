@@ -262,7 +262,7 @@ export default function AdminChatsPage() {
               </div>
               <div>
                 <h2 style={{ fontSize: '1rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
-                  Tiempo Máximo de Espera Global (HUC06)
+                  Tiempo Máximo de Espera Global
                 </h2>
                 <p style={{ fontSize: '0.8rem', color: '#64748B', margin: '0.1rem 0 0' }}>
                   Valor base aplicado a las sesiones de chat cuando el escenario no define un límite propio.
@@ -465,7 +465,7 @@ export default function AdminChatsPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '0.5rem' }}>
               <div>
                 <h2 style={{ fontSize: '1rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
-                  Parámetros por Escenario (HUC04)
+                  Parámetros por Escenario
                 </h2>
                 <p style={{ fontSize: '0.78rem', color: '#64748B', margin: '0.15rem 0 0' }}>
                   Ajusta dificultad, tono, respuestas rápidas y tiempo límite por escenario.
@@ -547,7 +547,7 @@ export default function AdminChatsPage() {
           <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
               <h2 style={{ fontSize: '1rem', fontWeight: 700, color: '#1E293B', margin: 0 }}>
-                Sesiones de Chat y Tiempos de Respuesta (HUC05)
+                Sesiones de Chat y Tiempos de Respuesta
               </h2>
               <p style={{ fontSize: '0.78rem', color: '#64748B', margin: '0.15rem 0 0' }}>
                 Seguimiento del tiempo promedio de respuesta por sesión y cumplimiento del límite configurado.

@@ -451,7 +451,7 @@ export default function CallSessionPage() {
   const checklist = getChecklist()
 
   return (
-    <div>
+    <div className="call-page">
       <ConfirmModal
         isOpen={confirmarFin}
         title="Finalizar llamada"

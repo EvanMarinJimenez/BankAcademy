@@ -317,6 +317,13 @@ button {
     line-height: 1.5;
 }
 
+/* El botón conserva su tamaño (login.css define .btn-primary con width: 100%) */
+.page-intro .btn-primary {
+    width: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
 
 /* =========================================
    PRIMARY BUTTON
@@ -862,7 +869,8 @@ button {
         align-items: stretch;
     }
 
-    .btn-primary {
+    .btn-primary,
+    .page-intro .btn-primary {
         width: 100%;
     }
 

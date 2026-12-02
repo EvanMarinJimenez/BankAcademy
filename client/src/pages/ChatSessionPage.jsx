@@ -672,7 +672,7 @@ function ChatSession({ id, tabs }) {
           >
             <h3 style={{ marginBottom: '0.65rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <Timer size={16} color="#1E3A8A" />
-              Control de Tiempo (HUC05 / HUC06)
+              Control de Tiempo
             </h3>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', marginBottom: '0.35rem' }}>

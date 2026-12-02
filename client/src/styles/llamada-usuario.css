@@ -28,6 +28,10 @@ body {
   color: var(--color-texto);
   background-color: var(--color-fondo);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Solo la pantalla de llamada ocupa el alto exacto sin scroll de página */
+.call-page {
   height: 100vh;
   overflow: hidden;
 }
@@ -426,7 +430,7 @@ textarea { font-family: inherit; }
 }
 
 @media (max-width: 880px) {
-  body { overflow: auto; height: auto; }
+  .call-page { overflow: auto; height: auto; }
 
   .session-main {
     height: auto;
